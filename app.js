@@ -23,7 +23,7 @@ function setBusy(v){busy=v;document.querySelectorAll('button, #accountSelect').f
 function parsePence(value){const s=value.trim();if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(s))throw Error('Enter a valid amount, e.g. 8.50.');const [whole,frac='']=s.split('.');const n=Number(whole)*100+Number(frac.padEnd(2,'0'));if(n<1||n>10000000)throw Error('Enter an amount between £0.01 and £100,000.');return n;}
 function safeText(tag,txt,cls){const node=document.createElement(tag);node.textContent=txt;if(cls)node.className=cls;return node;}
 function setViewRole(role){const root=document.documentElement;if(role==='admin'||role==='carer')root.dataset.view=role==='admin'?'funder':'spender';else delete root.dataset.view;document.querySelector('meta[name="theme-color"]').content=getComputedStyle(root).getPropertyValue('--bg').trim();}
-function showLogin(){setViewRole(null);$('forgotPanel').hidden=true;$('resetPanel').hidden=true;$('forgotForm').reset();$('resetForm').reset();$('changeForm').reset();resetFunding();$('passwordDetails').open=false;receiptOnly=false;ledgerLoaded=false;$('bottomNav').hidden=true;syncReceiptFile();closeReceipt();$('receiptFile').value='';syncReceiptFile();receipts.clear();receiptLookupOK=false;generation++;activeUser=null;member=null;accounts=[];account=null;entries=[];pending.clear();$('accountSelect').replaceChildren();$('accountContent').hidden=true;$('carerList').replaceChildren();setAssignOpen(false);$('manualExpense').open=false;$('app').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('entries').replaceChildren();$('recentEntries').replaceChildren();$('balance').textContent='—';$('recentEntries').replaceChildren();setNav('Dashboard');if($('reverseDialog').open)$('reverseDialog').close();}
+function showLogin(){$('expenseForm').reset();setViewRole(null);$('forgotPanel').hidden=true;$('resetPanel').hidden=true;$('forgotForm').reset();$('resetForm').reset();$('changeForm').reset();resetFunding();$('passwordDetails').open=false;receiptOnly=false;ledgerLoaded=false;$('bottomNav').hidden=true;syncReceiptFile();closeReceipt();$('receiptFile').value='';syncReceiptFile();receipts.clear();receiptLookupOK=false;generation++;activeUser=null;member=null;accounts=[];account=null;entries=[];pending.clear();$('accountSelect').replaceChildren();$('accountContent').hidden=true;$('carerList').replaceChildren();setAssignOpen(false);$('manualExpense').open=false;$('app').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('entries').replaceChildren();$('recentEntries').replaceChildren();$('balance').textContent='—';$('recentEntries').replaceChildren();setNav('Dashboard');if($('reverseDialog').open)$('reverseDialog').close();}
 const fundingLabels={bank:'Bank transfer',cash:'Cash',other:'Other'};
 function syncFunding(){const method=$('fundingMethod').value;const configs={bank:['Bank transfer reference (optional)','e.g. Shopping float'],cash:['Source of cash (optional)','e.g. ATM withdrawal'],other:['Funding details (optional)','Describe how the funds were provided']};const config=configs[method];$('fundingDetails').hidden=!config;$('fundingDetail').disabled=!config;if(config){$('fundingDetailLabel').textContent=config[0];$('fundingDetail').placeholder=config[1];}}
 function resetFunding(){$('topupForm').reset();syncFunding();}
@@ -47,7 +47,7 @@ $('renameForm').onsubmit=e=>{e.preventDefault();manage(async()=>{await rpc('rena
 $('assignForm').onsubmit=e=>{e.preventDefault();manage(async()=>{await rpc('assign_float_carer',{p_account:account.id,p_email:$('carerEmail').value,p_name:$('carerName').value});$('carerEmail').value='';$('carerName').value='';await loadCarers(account.id);setAssignOpen(false);},'Spender access granted.');};
 async function openSession(session){if(!session){showLogin();return;}if(activeUser===session.user.id&&member)return;const g=++generation;setViewRole(null);activeUser=session.user.id;$('login').hidden=true;$('logout').hidden=false;const {data,error}=await db.from('float_members').select('display_name,role').eq('user_id',session.user.id).maybeSingle();if(g!==generation)return;if(error||!data){$('app').hidden=true;status(error?.message||'This account has not been authorised by a funder.',true);return;}member=data;$('createPanel').hidden=data.role!=='admin';$('accessPanel').hidden=data.role!=='admin';$('who').textContent='Hello, '+data.display_name;$('topupRecorder').textContent='Recorded by: '+data.display_name;$('role').textContent=data.role==='admin'?'Funder':'Spender';setViewRole(data.role);$('admin').hidden=data.role!=='admin';$('export').hidden=data.role!=='admin';configureRole(data.role==='admin');$('app').hidden=false;$('bottomNav').hidden=false;setNav('Dashboard');status();try{await loadAccounts();}catch(e){status('Could not load accounts: '+e.message,true);}}
 async function save(kind,pence,desc,reverses=null,file=null){if(busy||!member||!account)return false;desc=desc.trim();if(!desc)throw Error('Please enter a description.');const signature=JSON.stringify([account.id,kind,pence,desc,reverses]);let id=pending.get(signature);if(!id){id=crypto.randomUUID();pending.set(signature,id);}const aid=account.id;setBusy(true);status('Saving…');try{let photo=null;if(file){try{photo=await preparePhoto(file);}catch(e){status(e.message,true);return false;}}const {error}=await db.rpc('record_float_entry',{p_account:account.id,p_id:id,p_kind:kind,p_pence:pence,p_description:desc,p_reverses:reverses});if(error)throw error;pending.delete(signature);let photoError=false;if(photo){try{await uploadPhoto(aid,id,photo);}catch(e){photoError=true;}}try{await loadAccounts(aid);status(photoError?'Expense saved, but receipt upload could not be confirmed. Check the transaction history and use Photograph receipt if needed.':kind==='expense'?(photo?'Expense and receipt saved.':'Expense saved.'):kind==='topup'?'Funds added.':'Correction saved.',photoError);}catch(e){status('Transaction saved, but the balance could not refresh. Press Refresh and check the receipt if one was selected.',true);}return true;}catch(e){status('Could not confirm the save: '+e.message+' Check the history before changing the details or trying again.',true);return false;}finally{setBusy(false);}}
-function bindForm(form,kind,amount,desc){$(form).addEventListener('submit',async e=>{e.preventDefault();try{if(await save(kind,parsePence($(amount).value),$(desc).value,null,kind==='expense'?$('receiptFile').files[0]:null)){ $(amount).value='';if(kind==='expense'){$(desc).value='';$('receiptFile').value='';syncReceiptFile();}}}catch(e){status(e.message,true);}});}
+function bindForm(form,kind,amount,desc){$(form).addEventListener('submit',async e=>{e.preventDefault();if(kind==='expense'&&!busy)resetOCR();try{if(await save(kind,parsePence($(amount).value),$(desc).value,null,kind==='expense'?$('receiptFile').files[0]:null)){ $(amount).value='';if(kind==='expense'){$(desc).value='';$('receiptFile').value='';syncReceiptFile();}}}catch(e){status(e.message,true);}});}
 bindForm('expenseForm','expense','expenseAmount','expenseDesc');
 $('topupForm').addEventListener('submit',async e=>{e.preventDefault();if(busy||member?.role!=='admin')return;try{const desc=fundingDescription($('fundingMethod').value,$('fundingDetail').value,$('topupDesc').value);if(desc.length>500)throw Error('Please shorten the funding details or notes.');if(await save('topup',parsePence($('topupAmount').value),desc))resetFunding();}catch(e){status(e.message,true);}});
 $('reverseForm').onsubmit=async e=>{e.preventDefault();if(selected)try{if(await save('reversal',null,$('reason').value,selected.id))$('reverseDialog').close();}catch(e){status(e.message,true);}};$('cancelReverse').onclick=()=>$('reverseDialog').close();
@@ -57,7 +57,88 @@ $('export').onclick=async()=>{if(member?.role!=='admin'||busy)return;setBusy(tru
 $('loginForm').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!db){status('Setup required: configure the new Supabase project first.',true);return;}setBusy(true);status('Signing in…');try{const {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;$('password').value='';await openSession(data.session);}catch(e){status(e.message,true);}finally{setBusy(false);}};
 $('logout').onclick=async()=>{try{const {error}=await db.auth.signOut();if(error)throw error;showLogin();status();}catch(e){status(e.message,true);}};
 
-function syncReceiptFile(){const file=$('receiptFile').files[0];$('receiptFilename').textContent=file?file.name:'';$('clearReceiptFile').hidden=!file;}
+// Receipt OCR: suggestions only. No ledger or storage writes happen here.
+function parseReceiptText(text){
+  const lines=String(text||'').split(/\r?\n/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const candidates=[];
+  const valueRE=/(?<![\d.,-])(?:£\s*)?(\d{1,3}(?:,\d{3})+|\d{1,6})[.,](\d{2})(?!\d)/g;
+  const labelRE=/^(?:[£*\s]*)(?:(?:grand|final|bill|receipt|net|order)\s+total|total(?:\s+(?:due|payable|amount|incl(?:uding)?\.?\s+vat))?|amount\s+(?:due|payable)|to\s+pay)\b\s*[:=\-£*\s]*/i;
+  for(let i=0;i<lines.length;i++){
+    const label=lines[i].match(labelRE);if(!label)continue;
+    const rest=lines[i].slice(label[0].length);
+    if(/^(?:savings?|discount|vat|tax|items?|change|cash|card|paid|before|excluding|excl|refund|tendered)\b/i.test(rest))continue;
+    let source=rest;
+    if(!source.trim()&&i+1<lines.length&&/^\s*£?\s*\d[\d,.]*\s*$/.test(lines[i+1]))source=lines[i+1];
+    const matches=[...source.matchAll(valueRE)];
+    if(matches.length!==1||/\b(?:EUR|USD|CHF)\b|€|\$|%/.test(source))continue;
+    const m=matches[0],n=Number(m[1].replace(/,/g,''))*100+Number(m[2]);
+    if(n>=1&&n<=10000000)candidates.push(n);
+  }
+  const unique=[...new Set(candidates)];
+  let receiptDate='';
+  for(const line of lines){
+    const m=line.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})\b/);if(!m)continue;
+    const d=+m[1],mo=+m[2],y=m[3].length===2?2000+(+m[3]):+m[3];const dt=new Date(Date.UTC(y,mo-1,d));
+    if(y>=2000&&y<=2099&&dt.getUTCDate()===d&&dt.getUTCMonth()===mo-1&&dt.getUTCFullYear()===y){receiptDate=`${String(d).padStart(2,'0')}/${String(mo).padStart(2,'0')}/${y}`;break;}
+  }
+  const merchant=lines.slice(0,8).find(s=>s.length>=3&&s.length<=65&&/[a-z]{2}/i.test(s)&&!/^\s*(?:welcome|thank|receipt|tax invoice|invoice|vat|tel|phone|www\.|https?:|date|time|table|order|cashier|store no|transaction|customer|sale|duplicate|copy|\d)/i.test(s)&&!/[£$€@]|\d{2,}|\b(?:street|road|avenue|postcode)\b/i.test(s))||'';
+  return {amount:unique.length===1?(unique[0]/100).toFixed(2):'',merchant,receiptDate,ambiguous:unique.length>1};
+}
+let ocrLibraryPromise=null,ocrJob=null,ocrResult=null,ocrFile=null;
+function loadOCRLibrary(){
+  if(window.Tesseract?.createWorker)return Promise.resolve(window.Tesseract);
+  if(ocrLibraryPromise)return ocrLibraryPromise;
+  ocrLibraryPromise=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';script.referrerPolicy='no-referrer';
+    let timer;const fail=()=>{clearTimeout(timer);script.remove();reject(Error('Could not load the receipt scanner. Check your internet connection and try again.'));};
+    script.onload=()=>{clearTimeout(timer);if(window.Tesseract?.createWorker)resolve(window.Tesseract);else fail();};script.onerror=fail;timer=setTimeout(fail,30000);document.head.append(script);
+  }).catch(e=>{ocrLibraryPromise=null;throw e;});return ocrLibraryPromise;
+}
+function stopOCRWorker(job){if(job?.worker){const worker=job.worker;job.worker=null;Promise.resolve(worker.terminate()).catch(()=>{});}}
+function ocrCurrent(job){return ocrJob===job&&job.g===generation&&job.aid===account?.id&&job.file===$('receiptFile').files[0]&&!!member;}
+function setOCRMessage(message){$('ocrMessage').textContent=message;}
+function cancelOCR(message=''){
+  const job=ocrJob;ocrJob=null;if(job){clearTimeout(job.timer);stopOCRWorker(job);}
+  $('cancelOCR').hidden=true;$('scanReceipt').hidden=!$('receiptFile').files[0];setOCRMessage(message);
+}
+function resetOCR(){cancelOCR();ocrResult=null;ocrFile=null;$('ocrReview').hidden=true;$('ocrRaw').textContent='';$('ocrAmount').value='';$('ocrMerchant').value='';$('ocrDate').value='';$('ocrTextDetails').open=false;}
+function showOCRReview(result,raw,file){
+  ocrResult=result;ocrFile=file;$('ocrAmount').value=result.amount;$('ocrMerchant').value=result.merchant;$('ocrDate').value=result.receiptDate;$('ocrRaw').textContent=raw;$('ocrReview').hidden=false;
+  setOCRMessage(result.ambiguous?'Several possible totals found. Enter the correct total below.':result.amount?'Receipt read. Check every suggested detail before using it.':'No clear total found. Enter the correct total below or continue manually.');
+}
+async function scanReceipt(){
+  const file=$('receiptFile').files[0];if(busy||ocrJob||!file||!member||!account)return;
+  resetOCR();const job={file,g:generation,aid:account.id,worker:null,timer:null};ocrJob=job;$('scanReceipt').hidden=true;$('cancelOCR').hidden=false;setOCRMessage('Preparing receipt…');
+  job.timer=setTimeout(()=>{if(ocrCurrent(job))cancelOCR('Scanning timed out. Try a clearer or smaller photo, or enter the details manually.');},120000);
+  try{
+    const photo=await preparePhoto(file);if(!ocrCurrent(job))return;
+    setOCRMessage('Loading the receipt scanner (first use may take a little while)…');
+    const lib=await loadOCRLibrary();if(!ocrCurrent(job))return;
+    const worker=await lib.createWorker('eng',1,{logger:m=>{if(ocrCurrent(job)&&m.status==='recognizing text')setOCRMessage('Reading receipt… '+Math.round(Math.max(0,Math.min(1,m.progress||0))*100)+'%');},errorHandler:()=>{}});
+    if(!ocrCurrent(job)){Promise.resolve(worker.terminate()).catch(()=>{});return;}job.worker=worker;
+    const {data}=await worker.recognize(photo);if(!ocrCurrent(job))return;
+    const raw=String(data?.text||'').trim();cancelOCR();if(!raw){setOCRMessage('No readable text found. Try another photo or enter the details manually.');return;}
+    showOCRReview(parseReceiptText(raw),raw,file);
+  }catch(e){if(ocrCurrent(job)){cancelOCR('Could not read this receipt. Try another photo or enter the details manually.');}}
+  finally{stopOCRWorker(job);clearTimeout(job.timer);}
+}
+$('scanReceipt').onclick=scanReceipt;$('cancelOCR').onclick=()=>cancelOCR('Scan cancelled. You can still enter the expense manually.');
+$('dismissOCR').onclick=()=>resetOCR();
+$('applyOCR').onclick=()=>{
+  if(busy||!member||!account||!ocrResult||ocrFile!==$('receiptFile').files[0])return;
+  const amount=$('ocrAmount').value.trim(),merchant=$('ocrMerchant').value.trim(),when=$('ocrDate').value.trim();
+  try{if(amount)parsePence(amount);}catch(e){setOCRMessage(e.message);return;}
+  if(when&&(!/^\d{2}\/\d{2}\/\d{4}$/.test(when)||parseReceiptText(when).receiptDate!==when)){setOCRMessage('Enter the receipt date as DD/MM/YYYY, or leave it blank.');return;}
+  const desc=[merchant,when?'Receipt date: '+when:''].filter(Boolean).join(' · ');
+  const amountField=$('expenseAmount'),descField=$('expenseDesc');
+  if((amount&&amountField.value.trim()&&amountField.value.trim()!==amount)||(desc&&descField.value.trim()&&descField.value.trim()!==desc)){
+    if(!window.confirm('Replace the existing amount and/or description with the reviewed receipt details?'))return;
+  }
+  if(amount)amountField.value=amount;if(desc)descField.value=desc;
+  resetOCR();setOCRMessage('Details added. Add what you bought, check the amount and save when ready.');
+};
+
+function syncReceiptFile(){resetOCR();const file=$('receiptFile').files[0];$('receiptFilename').textContent=file?file.name:'';$('clearReceiptFile').hidden=!file;}
 $('receiptFile').addEventListener('change',syncReceiptFile);
 $('clearReceiptFile').onclick=()=>{$('receiptFile').value='';syncReceiptFile();};
 function renderRecent(){const root=$('recentEntries');root.replaceChildren();for(const e of entries.slice(0,3)){const row=document.createElement('div');row.className='entry';const left=document.createElement('div');left.append(safeText('div',fundingInfo(e).description,'description'),safeText('small',e.entered_name+' · '+date(e.created_at)));row.append(left,safeText('div',(e.amount_pence>0?'+':'')+money(e.amount_pence),'amount '+(e.amount_pence>0?'positive':'negative')));root.append(row);}if(!entries.length)root.append(safeText('p','No transactions yet.','sub'));}

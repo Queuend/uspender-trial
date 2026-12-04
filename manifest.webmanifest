@@ -8,18 +8,18 @@
   "theme_color": "#FF6943",
   "icons": [
     {
-      "src": "icon.png",
+      "src": "icon.png?v=3",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "icon-512.png",
+      "src": "icon-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png"
     }
   ],
   "id": "./",
-  "description": "Your personal petty cash manager. All accounted for.",
+  "description": "Personal and shared spending records.",
   "lang": "en-GB",
   "prefer_related_applications": false
 }
