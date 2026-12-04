@@ -98,17 +98,17 @@ function stopOCRWorker(job){if(job?.worker){const worker=job.worker;job.worker=n
 function ocrCurrent(job){return ocrJob===job&&job.g===generation&&job.aid===account?.id&&job.file===$('receiptFile').files[0]&&!!member;}
 function setOCRMessage(message){$('ocrMessage').textContent=message;}
 function cancelOCR(message=''){
-  const job=ocrJob;ocrJob=null;if(job){clearTimeout(job.timer);stopOCRWorker(job);}
-  $('cancelOCR').hidden=true;$('scanReceipt').hidden=!$('receiptFile').files[0];setOCRMessage(message);
+  const job=ocrJob;ocrJob=null;if(job){clearTimeout(job.timer);job.controller?.abort();stopOCRWorker(job);}
+  $('cancelOCR').hidden=true;$('scanReceipt').hidden=!$('receiptFile').files[0];$('scanAIReceipt').hidden=!$('receiptFile').files[0];$('aiPrivacy').hidden=!$('receiptFile').files[0];setOCRMessage(message);
 }
-function resetOCR(){cancelOCR();ocrResult=null;ocrFile=null;$('ocrReview').hidden=true;$('ocrRaw').textContent='';$('ocrAmount').value='';$('ocrMerchant').value='';$('ocrDate').value='';$('ocrTextDetails').open=false;}
+function resetOCR(){cancelOCR();ocrResult=null;ocrFile=null;$('ocrReview').hidden=true;$('ocrRaw').textContent='';$('ocrAmount').value='';$('ocrMerchant').value='';$('ocrDate').value='';$('ocrTextDetails').open=false;$('ocrTextDetails').hidden=false;$('aiReviewDetails').hidden=true;$('aiDescription').value='';$('aiEvidence').textContent='';$('aiMetrics').textContent='';$('applyOCR').hidden=false;$('dismissOCR').textContent='Continue manually';}
 function showOCRReview(result,raw,file){
   ocrResult=result;ocrFile=file;$('ocrAmount').value=result.amount;$('ocrMerchant').value=result.merchant;$('ocrDate').value=result.receiptDate;$('ocrRaw').textContent=raw;$('ocrReview').hidden=false;
   setOCRMessage(result.ambiguous?'Several possible totals found. Enter the correct total below.':result.amount?'Receipt read. Check every suggested detail before using it.':'No clear total found. Enter the correct total below or continue manually.');
 }
 async function scanReceipt(){
   const file=$('receiptFile').files[0];if(busy||ocrJob||!file||!member||!account)return;
-  resetOCR();const job={file,g:generation,aid:account.id,worker:null,timer:null};ocrJob=job;$('scanReceipt').hidden=true;$('cancelOCR').hidden=false;setOCRMessage('Preparing receipt…');
+  resetOCR();const job={file,g:generation,aid:account.id,worker:null,timer:null};ocrJob=job;$('scanReceipt').hidden=true;$('scanAIReceipt').hidden=true;$('cancelOCR').hidden=false;setOCRMessage('Preparing receipt…');
   job.timer=setTimeout(()=>{if(ocrCurrent(job))cancelOCR('Scanning timed out. Try a clearer or smaller photo, or enter the details manually.');},120000);
   try{
     const photo=await preparePhoto(file);if(!ocrCurrent(job))return;
@@ -122,6 +122,36 @@ async function scanReceipt(){
   }catch(e){if(ocrCurrent(job)){cancelOCR('Could not read this receipt. Try another photo or enter the details manually.');}}
   finally{stopOCRWorker(job);clearTimeout(job.timer);}
 }
+// AI trial: separate recognition-only path, no apply-to-ledger or draft action.
+function readAIDataURL(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('Could not prepare image.'));r.readAsDataURL(blob);});}
+function showAIReview(payload){
+  const r=payload.result;if(!r||!Array.isArray(r.warnings))throw Error('Invalid AI result.');
+  $('ocrAmount').value=Number.isSafeInteger(r.expense_minor)&&r.currency==='GBP'?(r.expense_minor/100).toFixed(2):'';
+  $('ocrMerchant').value=r.merchant||'';$('ocrDate').value=r.date?r.date.split('-').reverse().join('/'):'';
+  $('aiDescription').value=r.description||'';$('aiReviewDetails').hidden=false;$('ocrTextDetails').hidden=true;$('applyOCR').hidden=true;$('dismissOCR').textContent='Close AI review';
+  const labels={printed_total_minor:'Printed total',paid_minor:'Amount paid',outstanding_minor:'Outstanding',net_minor:'Net',tax_minor:'Tax',discount_minor:'Discount',pre_discount_total_minor:'Pre-discount total'};
+  const detail=Object.entries(labels).filter(([k])=>Number.isSafeInteger(r[k])).map(([k,v])=>v+': '+(r.currency==='GBP'?money(r[k]):r[k]+' minor units'+(r.currency?' ('+r.currency+')':'')));
+  $('aiEvidence').textContent=['Document: '+r.document_type,'Currency: '+(r.currency||'Unknown'),...detail,r.evidence||'',...r.warnings.map(w=>'⚠ '+w)].filter(Boolean).join('\n');
+  $('aiMetrics').textContent='Model: '+payload.model+' · '+(payload.elapsed_ms/1000).toFixed(1)+'s provider time · '+(payload.usage?.input_tokens??'unknown')+' input / '+(payload.usage?.output_tokens??'unknown')+' output tokens';
+  $('ocrReview').hidden=false;setOCRMessage('AI review ready. Check the suggested details. Nothing has been saved.');
+}
+async function scanAIReceipt(){
+  const file=$('receiptFile').files[0];if(busy||ocrJob||!file||!member||!account)return;
+  const cfg=window.FLOAT_CONFIG;if(cfg.url.replace(/\/$/,'')!=='https://syimtncstjkeepnqpbli.supabase.co'){setOCRMessage('AI scanning is available only in uspender-trial.');return;}
+  if(!window.confirm('Send this selected image to OpenAI for the AI trial? Use only a synthetic or redacted receipt. No expense will be saved.'))return;
+  resetOCR();const job={file,g:generation,aid:account.id,worker:null,timer:null,controller:new AbortController()};ocrJob=job;$('scanReceipt').hidden=true;$('scanAIReceipt').hidden=true;$('cancelOCR').hidden=false;setOCRMessage('Preparing photo for AI…');
+  job.timer=setTimeout(()=>{if(ocrCurrent(job))cancelOCR('AI scan timed out. No expense was saved.');},90000);
+  try{
+    const photo=await preparePhoto(file);if(!ocrCurrent(job))return;const image=await readAIDataURL(photo);if(!ocrCurrent(job))return;
+    const {data,error}=await db.auth.getSession();if(!ocrCurrent(job))return;if(error||!data.session)throw Error('Please sign in again.');
+    setOCRMessage('AI is examining the photograph…');
+    const res=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/scan-receipt',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify({account_id:job.aid,image}),signal:job.controller.signal,cache:'no-store'});
+    const payload=await res.json().catch(()=>null);if(!ocrCurrent(job))return;if(!res.ok)throw Error(payload?.error||'AI scan failed ('+res.status+'). Check trial setup.');
+    if(!payload?.result)throw Error('Unexpected AI response.');showAIReview(payload);cancelOCR('AI review ready. Check the suggested details. Nothing has been saved.');
+  }catch(e){if(ocrCurrent(job)){cancelOCR(String(e.message||'AI scan unavailable.')+' No expense was saved.');}}
+  finally{clearTimeout(job.timer);}
+}
+$('scanAIReceipt').onclick=scanAIReceipt;
 $('scanReceipt').onclick=scanReceipt;$('cancelOCR').onclick=()=>cancelOCR('Scan cancelled. You can still enter the expense manually.');
 $('dismissOCR').onclick=()=>resetOCR();
 $('applyOCR').onclick=()=>{
