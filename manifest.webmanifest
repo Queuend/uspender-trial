@@ -1,6 +1,6 @@
 {
-  "name": "uSpender",
-  "short_name": "uSpender",
+  "name": "SpentThat",
+  "short_name": "SpentThat",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -8,12 +8,12 @@
   "theme_color": "#FF6943",
   "icons": [
     {
-      "src": "icon.png?v=3",
+      "src": "icon.png?v=spentthat-1",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "icon-512.png?v=3",
+      "src": "icon-512.png?v=spentthat-1",
       "sizes": "512x512",
       "type": "image/png"
     }
